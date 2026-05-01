@@ -1,0 +1,158 @@
+#include <SPI.h>
+#include <SD.h>
+#include <Adafruit_ILI9341.h>
+#include <XPT2046_Touchscreen.h>
+#include <DHT.h>
+
+// === PINES ===
+#define TFT_CS    15
+#define TFT_DC    2
+#define TFT_RST   4
+#define TOUCH_CS  21
+#define TOUCH_IRQ 22
+#define SD_CS     5
+#define BUZZER    27
+
+// === SENSOR DE TEMPERATURA ===
+#define DHTPIN 26
+#define DHTTYPE DHT11   // Cambiar a DHT22 si aplica
+DHT dht(DHTPIN, DHTTYPE);
+
+// === CALIBRACIÓN ===
+#define TS_MINX 200
+#define TS_MAXX 3800
+#define TS_MINY 200
+#define TS_MAXY 3800
+
+// === COLORES ===
+#define CF  ILI9341_BLACK
+#define CH  0x1A1E
+#define CB  ILI9341_NAVY
+#define CBO ILI9341_CYAN
+#define CT  ILI9341_WHITE
+#define CTS ILI9341_LIGHTGREY
+
+// === LAYOUT ===
+#define C1 10
+#define C2 165
+#define R1 38
+#define R2 108
+#define BW 145
+#define BH 62
+#define VX 10
+#define VY 195
+#define VW 300
+#define VH 35
+
+Adafruit_ILI9341 tft(TFT_CS, TFT_DC, TFT_RST);
+XPT2046_Touchscreen ts(TOUCH_CS, TOUCH_IRQ);
+
+bool sdOk = false;
+enum Pantalla { BOOT, MENU, ARCHIVOS, NOTAS, SONIDO, INFO } pantalla = BOOT;
+
+// === HELPERS ===
+bool enRect(int tx, int ty, int x, int y, int w, int h) {
+  return tx >= x && tx <= x+w && ty >= y && ty <= y+h;
+}
+
+bool getTouch(int &x, int &y) {
+  if (!ts.touched()) return false;
+  TS_Point p = ts.getPoint();
+  if (p.z < 100) return false;
+  x = constrain(map(p.y, TS_MINY, TS_MAXY, 0, 320), 0, 319);
+  y = constrain(map(p.x, TS_MINX, TS_MAXX, 0, 240), 0, 239);
+  delay(80);
+  return true;
+}
+
+void header(const char* t) {
+  tft.fillRect(0, 0, 320, 30, CH);
+  tft.setTextColor(CT); tft.setTextSize(1);
+  tft.setCursor(8, 11); tft.print(t);
+  tft.drawFastHLine(0, 30, 320, ILI9341_CYAN);
+}
+
+void boton(int x, int y, int w, int h, const char* lbl, const char* sub) {
+  tft.fillRect(x, y, w, h, CB);
+  tft.drawRect(x, y, w, h, CBO);
+  tft.setTextColor(CT); tft.setTextSize(2);
+  tft.setCursor(x + w/2 - strlen(lbl)*6, y + h/2 - 12); tft.print(lbl);
+  tft.setTextColor(CTS); tft.setTextSize(1);
+  tft.setCursor(x + w/2 - strlen(sub)*3, y + h/2 + 6); tft.print(sub);
+}
+
+void btnVolver() {
+  tft.drawRect(VX, VY, VW, VH, CT);
+  tft.setTextColor(CT); tft.setTextSize(1);
+  tft.setCursor(VX+10, VY+13); tft.print("< VOLVER AL MENU");
+}
+
+// === PANTALLAS ===
+void drawMenu() {
+  pantalla = MENU;
+  tft.fillScreen(CF); header("  Menu Principal");
+  boton(C1,R1,BW,BH,"ARCHIVOS","SD Card");
+  boton(C2,R1,BW,BH,"NOTAS","notes.txt");
+  boton(C1,R2,BW,BH,"SONIDO","Buzzer");
+  boton(C2,R2,BW,BH,"INFO","Sistema");
+}
+
+void drawInfo() {
+  pantalla = INFO;
+  tft.fillScreen(CF); header("  Informacion"); btnVolver();
+
+  float temp = dht.readTemperature();
+
+  tft.setTextSize(1);
+  int y=45;
+
+  auto row = [&](const char* k, String v, uint16_t c=CT) {
+    tft.setTextColor(CTS); tft.setCursor(12,y); tft.print(k);
+    tft.setTextColor(c);   tft.setCursor(105,y); tft.print(v); y+=16;
+  };
+
+  row("CPU:", "ESP32 240MHz");
+  row("Pantalla:", "ILI9341 320x240");
+  row("Touch:", "XPT2046 SPI");
+  row("SD Card:", sdOk ? "Conectada" : "No detectada",
+      sdOk ? ILI9341_GREEN : ILI9341_RED);
+  row("Buzzer:", "GPIO 27");
+
+  if (isnan(temp)) {
+    row("Temp:", "Error lectura", ILI9341_RED);
+  } else {
+    row("Temp:", String(temp) + " C", ILI9341_GREEN);
+  }
+}
+
+// === SETUP / LOOP ===
+void setup() {
+  Serial.begin(115200);
+  pinMode(BUZZER, OUTPUT);
+  digitalWrite(BUZZER, LOW);
+
+  dht.begin();
+
+  tft.begin(); 
+  tft.setRotation(3);
+
+  ts.begin(); 
+  ts.setRotation(3);
+
+  sdOk = SD.begin(SD_CS);
+
+  drawMenu();
+}
+
+void loop() {
+  int x, y;
+  if (!getTouch(x, y)) return;
+
+  if (pantalla == MENU) {
+    if (enRect(x,y,C2,R2,BW,BH)) drawInfo();
+  } 
+  else if (enRect(x,y,VX,VY,VW,VH)) {
+    noTone(BUZZER);
+    drawMenu();
+  }
+}
