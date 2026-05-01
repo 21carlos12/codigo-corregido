@@ -1,0 +1,80 @@
+#include <SPI.h>
+#include <SD.h>
+#include <Adafruit_ILI9341.h>
+#include <XPT2046_Touchscreen.h>
+
+#define TFT_CS   15  // Chip Select TFT
+#define TFT_DC    2  // Data/Command
+#define TFT_RST   4  // Reset
+#define TOUCH_CS 21  // CS Touch
+#define TOUCH_IRQ 22 // IRQ Touch
+#define SD_CS     5  // CS microSD
+#define BUZZER   27  // Pin buzzer
+
+Adafruit_ILI9341 tft(TFT_CS, TFT_DC, TFT_RST);
+XPT2046_Touchscreen ts(TOUCH_CS, TOUCH_IRQ);
+
+bool sdOk = false;
+ScreenState currentScreen = BOOT;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(BUZZER, OUTPUT);
+  tft.begin();
+  tft.setRotation(1);
+  ts.begin();
+  ts.setRotation(1);
+  drawBootScreen(); // <- Pantalla arranque
+  if (SD.begin(SD_CS)) {
+    sdOk = true;
+  }
+  delay(2000);
+  drawHomeScreen(); // <- Menú principal
+}
+
+void loop() {
+  int x, y;
+  if (getTouch(x, y)) {
+  }
+}
+
+void drawFilesScreen() {
+  currentScreen = FILES;
+  tft.fillScreen(ILI9341_BLACK);
+  drawHeader('Explorador SD');
+  if (!sdOk) { /* Error msg */ return; }
+  File root = SD.open('/');
+  int y = 40; int shown = 0;
+  File file = root.openNextFile();
+  while (file && shown < 8) {
+    tft.print(file.name());
+    y += 18; shown++;
+    file = root.openNextFile();
+  }
+}
+
+void drawNotesScreen() {
+  // Lee /notes.txt de la microSD
+  File note = SD.open('/notes.txt');
+  while (note.available()) {
+  }
+}
+
+bool getTouch(int &x, int &y) {
+  if (!ts.touched()) return false;
+  TS_Point p = ts.getPoint();
+  x = map(p.x,TS_MINX,TS_MAXX,0,320);
+  y = map(p.y,TS_MINY,TS_MAXY,0,240);
+  return true;
+}
+
+void handleHomeTouch(int x, int y) {
+  if (inRect(x,y, 20,50,120,50))
+    drawFilesScreen();   // ARCHIVOS
+  else if (inRect(x,y, 180,50,120,50))
+    drawNotesScreen();   // NOTAS
+  else if (inRect(x,y, 20,120,120,50))
+    drawSoundScreen();   // SONIDO
+  else if (inRect(x,y, 180,120,120,50))
+    drawInfoScreen();    // INFO
+}
